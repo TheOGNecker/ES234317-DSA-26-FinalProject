@@ -27,7 +27,21 @@ public final class GameState {
     /** Return true only when the move is applied. */
     public boolean move(int dr, int dc) {
         // TODO B: allow one legal orthogonal step before victory. Count it once.
-        return false;
+        
+
+        
+        //<Changes Done>
+        if (won()) return false;
+
+        if (Math.abs(dr) + Math.abs(dc) != 1) return false;
+
+        Cell destination = player.offset(dr, dc);
+        if (!maze.neighbours(player).contains(destination)) return false;
+
+        player = destination;
+        moves++;
+        return true;
+        //</Changes Done>
     }
 
     public List<Cell> route() { return finder.path(maze, player, maze.exit()); }
