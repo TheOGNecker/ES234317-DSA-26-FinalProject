@@ -4,4 +4,5 @@ src/maze/GameState.java
 src/maze/Maze.java
 src/maze/MazeApp.java
 src/maze/PathFinder.java
+src/maze/SoundPlayer.java
 test/maze/Checks.java
