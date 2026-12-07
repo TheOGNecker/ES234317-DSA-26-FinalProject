@@ -15,6 +15,9 @@ public final class MazeApp extends JPanel {
     static final Maze DEMO = new Maze("S..#...", ".#.#.#.", "...#.#.", ".#...#E", ".......");
     private static final int TILE_SIZE = 64;
     private static final Color FLOOR_COLOR = new Color(28, 28, 32);
+    private static final int HINT_BUTTON_WIDTH = 64;
+    private static final double GATE_SIZE_RATIO = 0.78;
+    private static final int STATUS_PANEL_HEIGHT = 76;
     private static final int PLAYER_IMAGE_2_HEIGHT = 370;
     private static final int PLAYER_OVERLAP = 43;
     // Image 2 offsets are measured in pixels at the standard tile size; adjust by +/-1 to tune.
@@ -43,6 +46,10 @@ public final class MazeApp extends JPanel {
     private final SoundPlayer gateOpen;
     private final SoundPlayer wallHit;
     private final Timer breathingTimer;
+    private final HintIcon hintIcon;
+    private final JButton hintButton;
+    private final Timer hintIdleTimer;
+    private final Timer hintPulseTimer;
     private Cell hint;
     private boolean breathingUp;
 
@@ -86,30 +93,78 @@ public final class MazeApp extends JPanel {
         direction(bar, "Down", "DOWN", "down.png", 1, 0);
         direction(bar, "Left", "LEFT", "left.png", 0, -1);
         direction(bar, "Right", "RIGHT", "right.png", 0, 1);
-        JButton ask = textureButton("Hint", "hint.png", 40, 40);
-        ask.addActionListener(event -> showHint());
-        bar.add(ask);
+        hintIcon = new HintIcon(loadImage("hint.png"), HINT_BUTTON_WIDTH, 40);
+        hintButton = new JButton(hintIcon);
+        hintButton.setPreferredSize(new Dimension(hintIcon.getIconWidth(), hintIcon.getIconHeight()));
+        hintButton.setToolTipText("Hint");
+        hintButton.getAccessibleContext().setAccessibleName("Hint");
+        hintButton.setBorder(BorderFactory.createEmptyBorder());
+        hintButton.setBorderPainted(false);
+        hintButton.setContentAreaFilled(false);
+        hintButton.setFocusPainted(false);
+        hintButton.addActionListener(event -> showHint());
+        bar.add(hintButton);
         JButton reset = textureButton("Restart", "restart.png", 96, 30);
         reset.addActionListener(event -> {
             game.reset();
             hint = null;
+            resetHintIdleCue();
             gateOpen.play();
             draw("Restarted.");
         });
         bar.add(reset);
 
-        JPanel footer = imageBackgroundPanel(floorImage, new BorderLayout());
-        footer.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
-        message.setForeground(Color.WHITE);
-        footer.add(message, BorderLayout.CENTER);
+        message.setFont(new Font("Georgia", Font.BOLD, 16));
+        message.setHorizontalAlignment(SwingConstants.CENTER);
+        JPanel statusPanel = new JPanel(new BorderLayout()) {
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                g.setColor(new Color(28, 24, 23, 230));
+                g.fillRect(0, 0, getWidth(), getHeight());
+                g.dispose();
+            }
+        };
+        statusPanel.setOpaque(false);
+        // These source bounds exclude the transparent padding in the wide frame image.
+        statusPanel.setBorder(new ImageFrameBorder(loadImage("bottom_text_frame.png"),
+                16, 5, 267, 40, 301, 1337, 467, 1372, 500));
+        statusPanel.add(message, BorderLayout.CENTER);
 
-        add(grid, BorderLayout.CENTER);
+        JLayeredPane gameArea = new JLayeredPane() {
+            @Override
+            public void doLayout() {
+                grid.setBounds(0, 0, getWidth(), getHeight());
+                int statusWidth = Math.max(1, Math.min(560, getWidth() - 16));
+                int statusHeight = Math.min(STATUS_PANEL_HEIGHT, getHeight());
+                statusPanel.setBounds((getWidth() - statusWidth) / 2,
+                        Math.max(0, getHeight() - statusHeight - 8), statusWidth, statusHeight);
+            }
+
+            @Override
+            public Dimension getPreferredSize() {
+                return grid.getPreferredSize();
+            }
+        };
+        gameArea.add(grid, JLayeredPane.DEFAULT_LAYER);
+        gameArea.add(statusPanel, JLayeredPane.PALETTE_LAYER);
+
+        add(gameArea, BorderLayout.CENTER);
         add(bar, BorderLayout.NORTH);
-        add(footer, BorderLayout.SOUTH);
         breathingTimer = new Timer(250, event -> {
             breathingUp = !breathingUp;
             drawTiles();
         });
+        hintPulseTimer = new Timer(30, event -> {
+            hintIcon.advancePulse();
+            hintButton.repaint();
+        });
+        hintIdleTimer = new Timer(5000, event -> {
+            hintIcon.setPulsing(true);
+            hintPulseTimer.start();
+            hintButton.repaint();
+        });
+        hintIdleTimer.setRepeats(false);
         draw("Guide P to E. Use the arrow keys or buttons.");
     }
 
@@ -120,11 +175,15 @@ public final class MazeApp extends JPanel {
         dungeonAmbience.loop();
         gateOpen.play();
         breathingTimer.start();
+        resetHintIdleCue();
     }
 
     @Override
     public void removeNotify() {
         breathingTimer.stop();
+        hintIdleTimer.stop();
+        hintPulseTimer.stop();
+        hintIcon.setPulsing(false);
         caveDrips.stop();
         dungeonAmbience.stop();
         footstep.stop();
@@ -163,11 +222,84 @@ public final class MazeApp extends JPanel {
         };
     }
 
+    private void resetHintIdleCue() {
+        hintIdleTimer.stop();
+        hintPulseTimer.stop();
+        hintIcon.setPulsing(false);
+        hintIcon.resetPulse();
+        hintButton.repaint();
+        if (isDisplayable() && !game.won()) {
+            hintIdleTimer.start();
+        }
+    }
+
+    private static final class HintIcon implements Icon {
+        private final BufferedImage image;
+        private final int imageWidth;
+        private final int imageHeight;
+        private double pulsePhase;
+        private boolean pulsing;
+
+        HintIcon(BufferedImage image, int imageWidth, int imageHeight) {
+            this.image = image;
+            this.imageWidth = imageWidth;
+            this.imageHeight = imageHeight;
+        }
+
+        @Override
+        public int getIconWidth() {
+            return imageWidth + 8;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return imageHeight + 8;
+        }
+
+        void setPulsing(boolean pulsing) {
+            this.pulsing = pulsing;
+        }
+
+        void advancePulse() {
+            pulsePhase = (pulsePhase + 0.12) % (Math.PI * 2);
+        }
+
+        void resetPulse() {
+            pulsePhase = 0;
+        }
+
+        @Override
+        public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            double pulse = (Math.sin(pulsePhase) + 1) / 2;
+            double scale = pulsing ? 1 + 0.08 * pulse : 1;
+            int width = (int) Math.round(imageWidth * scale);
+            int height = (int) Math.round(imageHeight * scale);
+            int imageX = x + (getIconWidth() - width) / 2;
+            int imageY = y + (getIconHeight() - height) / 2;
+
+            if (pulsing) {
+                g.setColor(new Color(255, 210, 70, (int) (50 + 90 * pulse)));
+                g.fillRoundRect(x, y, getIconWidth(), getIconHeight(), 12, 12);
+            }
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(image, imageX, imageY, width, height, null);
+            if (pulsing) {
+                g.setComposite(AlphaComposite.SrcAtop.derive((float) (0.08 + 0.2 * pulse)));
+                g.setColor(Color.WHITE);
+                g.fillRect(imageX, imageY, width, height);
+            }
+            g.dispose();
+        }
+    }
+
     private final class MazeTile extends JLabel {
         private final BufferedImage floorImage;
         private BufferedImage cellImage;
         private boolean floor;
         private boolean stretchCellImage;
+        private boolean gate;
         private boolean player;
         private boolean hint;
         private boolean breathingUp;
@@ -178,10 +310,11 @@ public final class MazeApp extends JPanel {
         }
 
         void setScene(boolean floor, BufferedImage cellImage, boolean stretchCellImage,
-                boolean player, boolean hint, boolean breathingUp) {
+                boolean gate, boolean player, boolean hint, boolean breathingUp) {
             this.floor = floor;
             this.cellImage = cellImage;
             this.stretchCellImage = stretchCellImage;
+            this.gate = gate;
             this.player = player;
             this.hint = hint;
             this.breathingUp = breathingUp;
@@ -202,27 +335,35 @@ public final class MazeApp extends JPanel {
                 g.fillRect(0, 0, getWidth(), getHeight());
             }
             if (cellImage != null) {
-                drawImage(g, cellImage, stretchCellImage);
+                drawImage(g, cellImage, stretchCellImage, gate);
             }
             if (player) {
                 drawPlayer(g);
             }
             if (hint) {
-                g.setColor(Color.WHITE);
+                g.setColor(Color.YELLOW);
                 g.setFont(getFont().deriveFont(Font.BOLD,
                         Math.max(18f, Math.min(42f, getHeight() / 2f))));
                 FontMetrics metrics = g.getFontMetrics();
-                String mark = "+";
+                String mark = "!";
                 g.drawString(mark, (getWidth() - metrics.stringWidth(mark)) / 2,
                         (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent());
             }
             g.dispose();
         }
 
-        private void drawImage(Graphics2D graphics, BufferedImage image, boolean stretch) {
+        private void drawImage(Graphics2D graphics, BufferedImage image, boolean stretch,
+                boolean gate) {
             int width = getWidth();
             int height = getHeight();
-            if (!stretch) {
+            if (gate) {
+                width = Math.max(1, (int) Math.round(width * GATE_SIZE_RATIO));
+                height = Math.max(1, (int) Math.round(height * GATE_SIZE_RATIO));
+                double scale = Math.min((double) width / image.getWidth(),
+                        (double) height / image.getHeight());
+                width = Math.max(1, (int) Math.round(image.getWidth() * scale));
+                height = Math.max(1, (int) Math.round(image.getHeight() * scale));
+            } else if (!stretch) {
                 double scale = Math.min((double) width / image.getWidth(),
                         (double) height / image.getHeight());
                 width = Math.max(1, (int) Math.round(image.getWidth() * scale));
@@ -273,22 +414,39 @@ public final class MazeApp extends JPanel {
     }
 
     private static final class ImageFrameBorder implements Border {
-        private static final int THICKNESS = 42;
-        private static final int OUTER = 32;
-        private static final int INNER_LEFT = 245;
-        private static final int INNER_TOP = 246;
-        private static final int INNER_RIGHT = 1802;
-        private static final int INNER_BOTTOM = 1806;
-        private static final int SOURCE_END = 2016;
         private final BufferedImage image;
+        private final int thickness;
+        private final int sourceStartX;
+        private final int sourceStartY;
+        private final int innerLeft;
+        private final int innerTop;
+        private final int innerRight;
+        private final int innerBottom;
+        private final int sourceEndX;
+        private final int sourceEndY;
 
         ImageFrameBorder(BufferedImage image) {
+            this(image, 42, 32, 32, 245, 246, 1802, 1806, 2016, 2016);
+        }
+
+        ImageFrameBorder(BufferedImage image, int thickness, int sourceStartX, int sourceStartY,
+                int innerLeft, int innerTop, int innerRight, int innerBottom,
+                int sourceEndX, int sourceEndY) {
             this.image = image;
+            this.thickness = thickness;
+            this.sourceStartX = sourceStartX;
+            this.sourceStartY = sourceStartY;
+            this.innerLeft = innerLeft;
+            this.innerTop = innerTop;
+            this.innerRight = innerRight;
+            this.innerBottom = innerBottom;
+            this.sourceEndX = sourceEndX;
+            this.sourceEndY = sourceEndY;
         }
 
         @Override
         public Insets getBorderInsets(Component component) {
-            return new Insets(THICKNESS, THICKNESS, THICKNESS, THICKNESS);
+            return new Insets(thickness, thickness, thickness, thickness);
         }
 
         @Override
@@ -301,25 +459,25 @@ public final class MazeApp extends JPanel {
                 int width, int height) {
             int right = x + width;
             int bottom = y + height;
-            int t = THICKNESS;
+            int t = thickness;
 
             drawSlice(graphics, x, y, x + t, y + t,
-                    OUTER, OUTER, INNER_LEFT, INNER_TOP);
+                    sourceStartX, sourceStartY, innerLeft, innerTop);
             drawSlice(graphics, right - t, y, right, y + t,
-                    INNER_RIGHT, OUTER, SOURCE_END, INNER_TOP);
+                    innerRight, sourceStartY, sourceEndX, innerTop);
             drawSlice(graphics, x, bottom - t, x + t, bottom,
-                    OUTER, INNER_BOTTOM, INNER_LEFT, SOURCE_END);
+                    sourceStartX, innerBottom, innerLeft, sourceEndY);
             drawSlice(graphics, right - t, bottom - t, right, bottom,
-                    INNER_RIGHT, INNER_BOTTOM, SOURCE_END, SOURCE_END);
+                    innerRight, innerBottom, sourceEndX, sourceEndY);
 
             drawSlice(graphics, x + t, y, right - t, y + t,
-                    INNER_LEFT, OUTER, INNER_RIGHT, INNER_TOP);
+                    innerLeft, sourceStartY, innerRight, innerTop);
             drawSlice(graphics, x + t, bottom - t, right - t, bottom,
-                    INNER_LEFT, INNER_BOTTOM, INNER_RIGHT, SOURCE_END);
+                    innerLeft, innerBottom, innerRight, sourceEndY);
             drawSlice(graphics, x, y + t, x + t, bottom - t,
-                    OUTER, INNER_TOP, INNER_LEFT, INNER_BOTTOM);
+                    sourceStartX, innerTop, innerLeft, innerBottom);
             drawSlice(graphics, right - t, y + t, right, bottom - t,
-                    INNER_RIGHT, INNER_TOP, SOURCE_END, INNER_BOTTOM);
+                    innerRight, innerTop, sourceEndX, innerBottom);
         }
 
         private void drawSlice(Graphics graphics, int dx1, int dy1, int dx2, int dy2,
@@ -352,6 +510,7 @@ public final class MazeApp extends JPanel {
                 boolean moved = game.move(dr, dc);
                 if (moved) {
                     hint = null;
+                    resetHintIdleCue();
                     if (game.won()) {
                         gateClosed.play();
                     } else {
@@ -377,6 +536,7 @@ public final class MazeApp extends JPanel {
     }
 
     private void showHint() {
+        resetHintIdleCue();
         if (game.won()) {
             draw("Already at the exit.");
             return;
@@ -392,7 +552,14 @@ public final class MazeApp extends JPanel {
 
     private void draw(String feedback) {
         drawTiles();
-        message.setText("Moves " + game.moves() + "   |   " + feedback);
+        message.setText("<html><center><b><font color='#C7A064'>MOVES:</font> "
+                + "<font color='#E9E5DC'>" + game.moves() + "</font><br>"
+                + "<font color='#E9E5DC'>" + escapeHtml(feedback)
+                + "</font></b></center></html>");
+    }
+
+    private static String escapeHtml(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private void drawTiles() {
@@ -402,12 +569,15 @@ public final class MazeApp extends JPanel {
                 Cell cell = new Cell(r, c);
                 BufferedImage cellImage = null;
                 boolean stretch = false;
+                boolean gate = false;
                 if (cell.equals(maze.start())) {
                     cellImage = startImage;
                     stretch = true;
+                    gate = true;
                 } else if (cell.equals(maze.exit())) {
                     cellImage = exitImage;
                     stretch = true;
+                    gate = true;
                 } else if (!maze.open(cell)) {
                     boolean exposedBottom = r == maze.height() - 1
                             || maze.open(new Cell(r + 1, c));
@@ -415,7 +585,7 @@ public final class MazeApp extends JPanel {
                     stretch = true;
                 }
                 tiles[r][c].setScene(maze.open(cell), cellImage, stretch,
-                        cell.equals(game.player()), cell.equals(hint), breathingUp);
+                        gate, cell.equals(game.player()), cell.equals(hint), breathingUp);
             }
         }
     }
