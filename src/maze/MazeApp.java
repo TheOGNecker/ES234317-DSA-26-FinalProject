@@ -13,11 +13,44 @@ import javax.swing.border.Border;
 
 public final class MazeApp extends JPanel {
     static final Maze DEMO = new Maze("S..#...", ".#.#.#.", "...#.#.", ".#...#E", ".......");
+    static final Maze EASY = new Maze(
+            "S.#....",
+            "#.#.##.",
+            "....#..",
+            ".##.#.#",
+            "..#...E");
+    static final Maze MEDIUM = new Maze(
+            "S..#....#...",
+            "##.#.##.#.#.",
+            ".....#....#.",
+            ".#####.####.",
+            ".#.....#....",
+            ".#.#####.###",
+            "...#.....#..",
+            "##.#######.#",
+            ".....#......",
+            ".###...####E");
+    static final Maze HARD = new Maze(
+            "S...#.....#....",
+            "###.#.###.#.##.",
+            "....#.#......#.",
+            ".####.#.####.#.",
+            ".#....#....#...",
+            ".#.#.#####.####",
+            "...#.....#.....",
+            "####.###.#####.",
+            ".....#.......#.",
+            ".######.#######",
+            ".......#.....#.",
+            "######...###..E");
     private static final int TILE_SIZE = 64;
     private static final Color FLOOR_COLOR = new Color(28, 28, 32);
     private static final int HINT_BUTTON_WIDTH = 64;
+    private static final int LEVEL_BUTTON_WIDTH = 96;
+    private static final int LEVEL_BUTTON_HEIGHT = 48;
     private static final double GATE_SIZE_RATIO = 0.78;
     private static final int STATUS_PANEL_HEIGHT = 76;
+    private static final int STATUS_PANEL_BOTTOM_OVERLAP = 35;
     private static final int PLAYER_IMAGE_2_HEIGHT = 370;
     private static final int PLAYER_OVERLAP = 43;
     // Image 2 offsets are measured in pixels at the standard tile size; adjust by +/-1 to tune.
@@ -29,6 +62,8 @@ public final class MazeApp extends JPanel {
 
     private final GameState game;
     private final MazeTile[][] tiles;
+    private JLayeredPane gameArea;
+    private final JLabel movesLabel = new JLabel();
     private final JLabel message = new JLabel();
     private final BufferedImage wallImage;
     private final BufferedImage bottomWallImage;
@@ -88,7 +123,19 @@ public final class MazeApp extends JPanel {
             }
         }
 
-        JPanel bar = imageBackgroundPanel(loadImage("2d-top-wall.jpg"), new FlowLayout());
+        JPanel toolbar = imageBackgroundPanel(loadImage("2d-top-wall.jpg"), new BorderLayout());
+        JPanel levels = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        levels.setOpaque(false);
+        levels.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 8));
+        ButtonGroup levelButtons = new ButtonGroup();
+        addLevelButton(levels, levelButtons, "demo", "Demo", DEMO);
+        addLevelButton(levels, levelButtons, "easy", "Easy", EASY);
+        addLevelButton(levels, levelButtons, "medium", "Medium", MEDIUM);
+        addLevelButton(levels, levelButtons, "hard", "Hard", HARD);
+        toolbar.add(levels, BorderLayout.WEST);
+
+        JPanel bar = new JPanel(new FlowLayout());
+        bar.setOpaque(false);
         direction(bar, "Up", "UP", "up.png", -1, 0);
         direction(bar, "Down", "DOWN", "down.png", 1, 0);
         direction(bar, "Left", "LEFT", "left.png", 0, -1);
@@ -113,9 +160,15 @@ public final class MazeApp extends JPanel {
             draw("Restarted.");
         });
         bar.add(reset);
+        toolbar.add(bar, BorderLayout.EAST);
 
-        message.setFont(new Font("Georgia", Font.BOLD, 16));
-        message.setHorizontalAlignment(SwingConstants.CENTER);
+        Font statusFont = new Font("Georgia", Font.BOLD, 16);
+        movesLabel.setFont(statusFont);
+        movesLabel.setHorizontalAlignment(SwingConstants.LEFT);
+        movesLabel.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 0));
+        message.setFont(statusFont);
+        message.setHorizontalAlignment(SwingConstants.RIGHT);
+        message.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 10));
         JPanel statusPanel = new JPanel(new BorderLayout()) {
             @Override
             protected void paintComponent(Graphics graphics) {
@@ -129,16 +182,19 @@ public final class MazeApp extends JPanel {
         // These source bounds exclude the transparent padding in the wide frame image.
         statusPanel.setBorder(new ImageFrameBorder(loadImage("bottom_text_frame.png"),
                 16, 5, 267, 40, 301, 1337, 467, 1372, 500));
-        statusPanel.add(message, BorderLayout.CENTER);
+        statusPanel.add(movesLabel, BorderLayout.WEST);
+        statusPanel.add(message, BorderLayout.EAST);
 
-        JLayeredPane gameArea = new JLayeredPane() {
+        gameArea = new JLayeredPane() {
             @Override
             public void doLayout() {
-                grid.setBounds(0, 0, getWidth(), getHeight());
+                int boardHeight = Math.max(0, getHeight() - STATUS_PANEL_BOTTOM_OVERLAP);
+                grid.setBounds(0, 0, getWidth(), boardHeight);
                 int statusWidth = Math.max(1, Math.min(560, getWidth() - 16));
-                int statusHeight = Math.min(STATUS_PANEL_HEIGHT, getHeight());
+                int statusHeight = Math.min(STATUS_PANEL_HEIGHT, boardHeight);
                 statusPanel.setBounds((getWidth() - statusWidth) / 2,
-                        Math.max(0, getHeight() - statusHeight - 8), statusWidth, statusHeight);
+                        Math.max(0, boardHeight - statusHeight + STATUS_PANEL_BOTTOM_OVERLAP),
+                        statusWidth, statusHeight);
             }
 
             @Override
@@ -150,7 +206,7 @@ public final class MazeApp extends JPanel {
         gameArea.add(statusPanel, JLayeredPane.PALETTE_LAYER);
 
         add(gameArea, BorderLayout.CENTER);
-        add(bar, BorderLayout.NORTH);
+        add(toolbar, BorderLayout.NORTH);
         breathingTimer = new Timer(250, event -> {
             breathingUp = !breathingUp;
             drawTiles();
@@ -166,6 +222,16 @@ public final class MazeApp extends JPanel {
         });
         hintIdleTimer.setRepeats(false);
         draw("Guide P to E. Use the arrow keys or buttons.");
+    }
+
+    @Override
+    public void doLayout() {
+        super.doLayout();
+        if (gameArea != null) {
+            Rectangle bounds = gameArea.getBounds();
+            bounds.height += STATUS_PANEL_BOTTOM_OVERLAP;
+            gameArea.setBounds(bounds);
+        }
     }
 
     @Override
@@ -204,6 +270,37 @@ public final class MazeApp extends JPanel {
             return image;
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to load image: " + path, exception);
+        }
+    }
+
+    private void addLevelButton(JPanel panel, ButtonGroup group, String imageName,
+            String label, Maze level) {
+        ImageIcon offIcon = new ImageIcon(loadImage(imageName + "-off.png")
+                .getScaledInstance(LEVEL_BUTTON_WIDTH, LEVEL_BUTTON_HEIGHT, Image.SCALE_FAST));
+        ImageIcon onIcon = new ImageIcon(loadImage(imageName + "-on.png")
+                .getScaledInstance(LEVEL_BUTTON_WIDTH, LEVEL_BUTTON_HEIGHT, Image.SCALE_FAST));
+        JToggleButton button = new JToggleButton(offIcon);
+        button.setSelectedIcon(onIcon);
+        button.setPreferredSize(new Dimension(LEVEL_BUTTON_WIDTH, LEVEL_BUTTON_HEIGHT));
+        button.setToolTipText(label);
+        button.getAccessibleContext().setAccessibleName(label);
+        button.setBorder(BorderFactory.createEmptyBorder());
+        button.setBorderPainted(false);
+        button.setContentAreaFilled(false);
+        button.setFocusPainted(false);
+        group.add(button);
+        button.setSelected(game.maze() == level);
+        button.addActionListener(event -> selectLevel(level));
+        panel.add(button);
+    }
+
+    private void selectLevel(Maze level) {
+        if (game.maze() == level) return;
+        Window window = SwingUtilities.getWindowAncestor(this);
+        if (window instanceof JFrame frame) {
+            frame.setContentPane(new MazeApp(new GameState(level, new BfsFinder())));
+            frame.pack();
+            frame.setLocationRelativeTo(null);
         }
     }
 
@@ -544,7 +641,7 @@ public final class MazeApp extends JPanel {
         try {
             List<Cell> route = game.route();
             hint = route.size() > 1 ? route.get(1) : null;
-            draw(hint == null ? "No route to the exit." : "Try the tile marked +.");
+            draw(hint == null ? "No route to the exit." : "Try the tile marked !");
         } catch (UnsupportedOperationException unfinished) {
             draw(unfinished.getMessage());
         }
@@ -552,10 +649,10 @@ public final class MazeApp extends JPanel {
 
     private void draw(String feedback) {
         drawTiles();
-        message.setText("<html><center><b><font color='#C7A064'>MOVES:</font> "
-                + "<font color='#E9E5DC'>" + game.moves() + "</font><br>"
-                + "<font color='#E9E5DC'>" + escapeHtml(feedback)
-                + "</font></b></center></html>");
+        movesLabel.setText("<html><b><font color='#C7A064'>MOVES:</font> "
+                + "<font color='#E9E5DC'>" + game.moves() + "</font></b></html>");
+        message.setText("<html><b><font color='#E9E5DC'>" + escapeHtml(feedback)
+                + "</font></b></html>");
     }
 
     private static String escapeHtml(String text) {
