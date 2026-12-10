@@ -25,8 +25,24 @@ public final class Checks {
         require(!maze.open(new Cell(-1, 0)), "boundary");
         require(maze.open(maze.exit()), "exit is walkable");
         require(game.moves() == 0 && game.player().equals(maze.start()), "initial state");
+        require(maze.neighbours(new Cell(0, 1)).isEmpty(),
+                "blocked origin has no neighbours");
+        require(maze.neighbours(new Cell(-1, 0)).isEmpty(),
+                "out-of-bounds origin has no neighbours");
         require(maze.neighbours(maze.start()).equals(List.of(new Cell(1, 0))),
                 "start neighbours");
+        Maze junction = new Maze("...", ".S.", "..E");
+        require(junction.neighbours(new Cell(1, 1)).equals(List.of(new Cell(0, 1),
+                new Cell(2, 1), new Cell(1, 0), new Cell(1, 2))),
+                "junction neighbours use up, down, left, right order");
+        for (int row = 0; row < maze.height(); row++) {
+            for (int col = 0; col < maze.width(); col++) {
+                Cell cell = new Cell(row, col);
+                for (Cell neighbour : maze.neighbours(cell)) {
+                    require(maze.neighbours(neighbour).contains(cell), "edges are undirected");
+                }
+            }
+        }
         require(!game.move(0, 1) && game.moves() == 0, "wall leaves state unchanged");
 
         List<Cell> route = game.route();
@@ -51,6 +67,7 @@ public final class Checks {
         checkRoute(maze, route, maze.start(), maze.exit(), 2, "cyclic maze");
         require(maze.neighbours(maze.start()).contains(route.get(1)),
                 "first step in cyclic maze is legal");
+        require(route.get(1).equals(new Cell(1, 0)), "down-first shortest-path tie break");
 
         List<Cell> sameCellRoute = new BfsFinder().path(maze, maze.start(), maze.start());
         require(sameCellRoute.equals(List.of(maze.start())), "equal endpoints");

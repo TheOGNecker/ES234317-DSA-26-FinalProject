@@ -41,7 +41,6 @@ public final class GameState {
         player = destination;
         moves++;
         return true;
-        //</Changes Done>
     }
 
     public List<Cell> route() { return finder.path(maze, player, maze.exit()); }

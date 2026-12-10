@@ -49,11 +49,6 @@ public final class Maze {
 
     /** Legal destinations one move from an open cell. */
     public List<Cell> neighbours(Cell p) {
-        // TODO A: choose a fixed order of directions, filter via open(), and document it.
-        
-
-
-        //<CHANGES DONE>
         if (!open(p)) return List.of();
 
         List<Cell> result = new ArrayList<>();
@@ -63,6 +58,5 @@ public final class Maze {
             if (open(candidate)) result.add(candidate);
         }
         return List.copyOf(result);
-        //</CHANGES DONE>
     }
 }
