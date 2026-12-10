@@ -3,26 +3,97 @@ package maze;
 import java.util.List;
 
 public final class Checks {
-    static void require(boolean ok, String label) {
-        if (!ok) throw new AssertionError(label);
+    private static void require(boolean condition, String label) {
+        if (!condition) throw new AssertionError(label);
+    }
+
+    private static void checkRoute(Maze maze, List<Cell> route, Cell from, Cell to,
+            int expectedMoves, String label) {
+        require(route.size() == expectedMoves + 1, label + ": move count");
+        require(route.get(0).equals(from) && route.get(route.size() - 1).equals(to),
+                label + ": endpoints");
+        for (int i = 1; i < route.size(); i++) {
+            require(maze.neighbours(route.get(i - 1)).contains(route.get(i)),
+                    label + ": adjacent steps");
+        }
+    }
+
+    private static void checkMapAndDetour() {
+        Maze maze = new Maze("S#E", "...");
+        GameState game = new GameState(maze, new BfsFinder());
+        require(!maze.open(new Cell(0, 1)), "wall");
+        require(!maze.open(new Cell(-1, 0)), "boundary");
+        require(maze.open(maze.exit()), "exit is walkable");
+        require(game.moves() == 0 && game.player().equals(maze.start()), "initial state");
+        require(maze.neighbours(maze.start()).equals(List.of(new Cell(1, 0))),
+                "start neighbours");
+        require(!game.move(0, 1) && game.moves() == 0, "wall leaves state unchanged");
+
+        List<Cell> route = game.route();
+        checkRoute(maze, route, maze.start(), maze.exit(), 4, "four-move detour");
+        require(route.get(1).equals(new Cell(1, 0)), "hint from start points down");
+        List<Cell> repeatedRoute = game.route();
+        require(route.equals(repeatedRoute), "repeated route is stable");
+        require(game.player().equals(maze.start()) && game.moves() == 0,
+                "route preserves game state");
+
+        require(game.move(1, 0) && game.move(0, 1), "move to junction");
+        route = game.route();
+        checkRoute(maze, route, new Cell(1, 1), maze.exit(), 2, "route from junction");
+        require(route.get(1).equals(new Cell(1, 2)), "hint from junction points right");
+        require(game.moves() == 2 && game.player().equals(new Cell(1, 1)),
+                "hint preserves current state");
+    }
+
+    private static void checkCycleAndEqualEndpoints() {
+        Maze maze = new Maze("S.", ".E");
+        List<Cell> route = new BfsFinder().path(maze, maze.start(), maze.exit());
+        checkRoute(maze, route, maze.start(), maze.exit(), 2, "cyclic maze");
+        require(maze.neighbours(maze.start()).contains(route.get(1)),
+                "first step in cyclic maze is legal");
+
+        List<Cell> sameCellRoute = new BfsFinder().path(maze, maze.start(), maze.start());
+        require(sameCellRoute.equals(List.of(maze.start())), "equal endpoints");
+    }
+
+    private static void checkUnreachableExit() {
+        Maze maze = new Maze("S#E");
+        GameState game = new GameState(maze, new BfsFinder());
+        require(game.route().isEmpty(), "unreachable exit has empty route");
+    }
+
+    private static void checkWinAndRestart() {
+        GameState game = new GameState(new Maze("SE"), new BfsFinder());
+        Cell start = game.player();
+        require(!game.move(0, -1) && !game.move(1, 1), "invalid moves are rejected");
+        require(game.player().equals(start) && game.moves() == 0, "invalid moves preserve state");
+        require(game.move(0, 1) && game.won() && game.moves() == 1, "right move wins");
+        require(!game.move(0, -1) && game.player().equals(game.maze().exit())
+                && game.moves() == 1, "moves after victory are ignored");
+        game.reset();
+        require(game.player().equals(start) && game.moves() == 0 && !game.won(),
+                "restart restores initial state");
+    }
+
+    private static void checkLevels() {
+        checkLevel("easy", MazeApp.EASY, 7, 5);
+        checkLevel("medium", MazeApp.MEDIUM, 12, 10);
+        checkLevel("hard", MazeApp.HARD, 15, 12);
+    }
+
+    private static void checkLevel(String name, Maze maze, int width, int height) {
+        require(maze.width() == width && maze.height() == height, name + " dimensions");
+        List<Cell> route = new BfsFinder().path(maze, maze.start(), maze.exit());
+        require(!route.isEmpty(), name + " exit is reachable");
+        checkRoute(maze, route, maze.start(), maze.exit(), route.size() - 1, name + " route");
     }
 
     public static void main(String[] args) {
-        Maze m = new Maze("S#E", "...");
-        GameState g = new GameState(m, new BfsFinder());
-        require(!m.open(new Cell(0, 1)), "wall");
-        require(!m.open(new Cell(-1, 0)), "boundary");
-        require(m.open(m.exit()), "exit is walkable");
-        require(g.moves() == 0 && g.player().equals(m.start()), "initial state");
-        System.out.println("Supplied model checks passed.");
-        if (args.length == 0) return;
-        require(m.neighbours(m.start()).equals(List.of(new Cell(1, 0))), "A: neighbours");
-        require(!g.move(0, 1) && g.moves() == 0, "B: wall leaves state unchanged");
-        require(g.move(1, 0) && g.moves() == 1, "B: legal move");
-        g.reset();
-        List<Cell> route = g.route();
-        require(route.size() == 5 && route.get(0).equals(m.start())
-                && route.get(4).equals(m.exit()), "C: four-step detour");
-        System.out.println("First three milestones passed. Add the remaining guide cases.");
+        checkLevels();
+        checkMapAndDetour();
+        checkCycleAndEqualEndpoints();
+        checkUnreachableExit();
+        checkWinAndRestart();
+        System.out.println("All model checks passed.");
     }
 }
