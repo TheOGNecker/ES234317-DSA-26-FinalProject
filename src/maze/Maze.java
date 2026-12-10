@@ -1,3 +1,12 @@
+/**
+ * ES234317-Algorithm and Data Structures
+ * Semester Ganjil, 2026/2027
+ * Group Capstone Project
+ * Group #1
+ * 1 - 5026251067 - Ezra Gavrila Simangunsong (TheOGNecker)
+ * 2 - 5026251099 - Raditya Ananda Abe (radityand)
+ */
+
 package maze;
 
 import java.util.ArrayList;
@@ -49,11 +58,6 @@ public final class Maze {
 
     /** Legal destinations one move from an open cell. */
     public List<Cell> neighbours(Cell p) {
-        // TODO A: choose a fixed order of directions, filter via open(), and document it.
-        
-
-
-        //<CHANGES DONE>
         if (!open(p)) return List.of();
 
         List<Cell> result = new ArrayList<>();
@@ -63,6 +67,5 @@ public final class Maze {
             if (open(candidate)) result.add(candidate);
         }
         return List.copyOf(result);
-        //</CHANGES DONE>
     }
 }
